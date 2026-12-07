@@ -6,6 +6,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.database import Base, engine, get_session
+from app.holds import drop_hold, get_hold, place_hold
 from app.models import Event, Reservation, Seat
 from app.schemas import (
     EventCreate,
@@ -46,6 +47,26 @@ def list_seats(event_id: int, session: Session = Depends(get_session)):
     return event.seats
 
 
+def lock_held_seat(session: Session, seat_id: int) -> bool:
+    locked = session.execute(
+        update(Seat)
+        .where(Seat.id == seat_id, Seat.status == "held")
+        .values(status="held")
+    )
+    return locked.rowcount == 1
+
+
+def release_expired_hold(session: Session, seat_id: int):
+    if not lock_held_seat(session, seat_id) or get_hold(seat_id) is not None:
+        return
+    session.execute(
+        update(Reservation)
+        .where(Reservation.seat_id == seat_id, Reservation.status == "pending")
+        .values(status="expired")
+    )
+    session.execute(update(Seat).where(Seat.id == seat_id).values(status="available"))
+
+
 @app.post("/seats/{seat_id}/reservations", response_model=ReservationRead, status_code=201)
 def create_reservation(
     seat_id: int, payload: ReservationCreate, session: Session = Depends(get_session)
@@ -53,6 +74,7 @@ def create_reservation(
     if session.get(Seat, seat_id) is None:
         raise HTTPException(status_code=404, detail="Seat not found")
 
+    release_expired_hold(session, seat_id)
     claimed = session.execute(
         update(Seat)
         .where(Seat.id == seat_id, Seat.status == "available")
@@ -63,6 +85,8 @@ def create_reservation(
 
     reservation = Reservation(seat_id=seat_id, customer_name=payload.customer_name)
     session.add(reservation)
+    session.flush()
+    place_hold(seat_id, reservation.id)
     session.commit()
     return reservation
 
@@ -73,6 +97,13 @@ def confirm_reservation(reservation_id: int, session: Session = Depends(get_sess
     if reservation is None:
         raise HTTPException(status_code=404, detail="Reservation not found")
 
+    if reservation.status != "pending":
+        raise HTTPException(status_code=409, detail="Reservation is not pending")
+
+    seat_id = reservation.seat_id
+    if not lock_held_seat(session, seat_id) or get_hold(seat_id) != reservation_id:
+        raise HTTPException(status_code=409, detail="Hold has expired")
+
     confirmed = session.execute(
         update(Reservation)
         .where(Reservation.id == reservation_id, Reservation.status == "pending")
@@ -81,6 +112,7 @@ def confirm_reservation(reservation_id: int, session: Session = Depends(get_sess
     if confirmed.rowcount == 0:
         raise HTTPException(status_code=409, detail="Reservation is not pending")
 
-    session.get(Seat, reservation.seat_id).status = "reserved"
+    session.execute(update(Seat).where(Seat.id == seat_id).values(status="reserved"))
     session.commit()
+    drop_hold(seat_id)
     return reservation
