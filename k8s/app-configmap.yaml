@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-config
+  namespace: seat-reservation
+data:
+  REDIS_URL: redis://redis:6379/0
+  HOLD_SECONDS: "300"
