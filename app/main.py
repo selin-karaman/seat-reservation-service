@@ -2,11 +2,11 @@ from contextlib import asynccontextmanager
 from string import ascii_uppercase
 
 from fastapi import Depends, FastAPI, HTTPException
-from sqlalchemy import update
+from sqlalchemy import text, update
 from sqlalchemy.orm import Session
 
 from app.database import Base, engine, get_session
-from app.holds import drop_hold, get_hold, place_hold
+from app.holds import drop_hold, get_hold, place_hold, redis_client
 from app.models import Event, Reservation, Seat
 from app.schemas import (
     EventCreate,
@@ -24,6 +24,21 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Seat Reservation Service", lifespan=lifespan)
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/ready")
+def ready(session: Session = Depends(get_session)):
+    try:
+        session.execute(text("select 1"))
+        redis_client.ping()
+    except Exception:
+        raise HTTPException(status_code=503, detail="Dependencies unavailable")
+    return {"status": "ready"}
 
 
 @app.post("/events", response_model=EventRead, status_code=201)
