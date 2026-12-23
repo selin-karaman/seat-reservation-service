@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
         - name: api
-          image: seat-reservation-api:0.2
+          image: seat-reservation-api:0.3
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8000

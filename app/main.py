@@ -71,15 +71,16 @@ def lock_held_seat(session: Session, seat_id: int) -> bool:
     return locked.rowcount == 1
 
 
-def release_expired_hold(session: Session, seat_id: int):
+def release_expired_hold(session: Session, seat_id: int) -> bool:
     if not lock_held_seat(session, seat_id) or get_hold(seat_id) is not None:
-        return
+        return False
     session.execute(
         update(Reservation)
         .where(Reservation.seat_id == seat_id, Reservation.status == "pending")
         .values(status="expired")
     )
     session.execute(update(Seat).where(Seat.id == seat_id).values(status="available"))
+    return True
 
 
 @app.post("/seats/{seat_id}/reservations", response_model=ReservationRead, status_code=201)
