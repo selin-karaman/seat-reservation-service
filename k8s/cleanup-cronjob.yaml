@@ -19,6 +19,13 @@ spec:
               image: seat-reservation-api:0.3
               imagePullPolicy: IfNotPresent
               command: ["python", "-m", "app.cleanup"]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 200m
+                  memory: 128Mi
               envFrom:
                 - configMapRef:
                     name: api-config
